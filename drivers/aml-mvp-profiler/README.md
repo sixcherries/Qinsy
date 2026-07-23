@@ -1,10 +1,12 @@
 # AML Oceanographic MVP Profiler — Qinsy 9.9 Input Driver
 
-A generic input driver for QPS **Qinsy 9.9** that decodes the real-time fish data
-telegram from an **AML Oceanographic MVP** (Moving Vessel Profiler) system —
-MVP30 / MVP100 / MVP200 / MVP300 (X-series).
+A **Generic Serial Input** driver definition (`*.ini`, decoded by Qinsy's
+`DrvInputSerial.exe`) for QPS **Qinsy 9.9** that decodes the real-time fish
+data telegram from an **AML Oceanographic MVP** (Moving Vessel Profiler)
+system — MVP30 / MVP100 / MVP200 / MVP300 (X-series).
 
-Decoded systems (observations):
+Decoded systems (observations), interfaced as **Underwater Sensor**
+(Qinsy system type 31):
 
 | # | Observation        | Unit | Valid range     |
 |---|--------------------|------|-----------------|
@@ -24,7 +26,8 @@ Decoded systems (observations):
 ## 1. Telegram format
 
 The driver expects the MVP fish scan as a plain ASCII line, one scan per line,
-fields separated by spaces, terminated by `<CR><LF>`:
+fields separated by spaces (decimal ASCII 32), terminated by `<LF>`
+(decimal ASCII 10; a preceding `<CR>` is ignored):
 
 ```
 <depth> <sound_velocity> <salinity> <temperature><CR><LF>
@@ -36,53 +39,56 @@ Example:
 24.712 1481.552 31.245 7.201
 ```
 
-* Leading/repeated spaces between fields are tolerated.
 * No header characters, no checksum, no embedded time tag — observations are
   time-stamped by Qinsy on receipt.
 * Update rate: typically 10–25 Hz from the MVP fish.
 
 ### Configuring the MVP to output this order
 
-X-series (X2) instruments let you choose which parameters are displayed in a
+X-series (X2) instruments let you choose which parameters are output in a
 scan and in which order. Configure the fish/controller so the real-time scan
 outputs **pressure/depth, sound velocity, salinity, temperature — in that
 order** (`DISPLAY SCAN` shows the current selection; use the `SET SCAN` /
 display options in the MVP Controller software to adjust). If your system
-outputs a different order or extra columns, edit the field numbers in the
-driver definition accordingly (Section 4).
+outputs a different order or extra columns, edit `Position=` in the
+`[Item N]` sections accordingly.
 
 ---
 
 ## 2. Installation
 
-1. Copy `Generic - AML MVP Profiler.xml` to the Qinsy **user driver
+1. Copy `Generic - AML MVP Profiler.ini` to the Qinsy **user driver
    definitions** folder on the acquisition PC:
 
    ```
    C:\Users\Public\Documents\QPS\Qinsy\Drivers\Definitions\Input
    ```
 
-2. Restart Database Setup. The driver appears in the driver list as
-   **“Generic - AML MVP Profiler”**.
+   (QPS-shipped definitions live in `<Qinsy install folder>\Drivers\Definitions\Input`;
+   user files belong in the Public Documents path above.)
 
-QPS does not publish a formal schema for driver definition files, so if your
-specific 9.9 build refuses to load the file, recreate it in the
-**I/O Driver Editor** in two minutes using the tables in Section 4 — the XML
-maps field-for-field onto the editor wizard.
+2. Open the file once in the **I/O Driver Editor** (Console → Tools →
+   I/O Driver Editor) and re-save it. The editor validates the definition and
+   regenerates the auto-managed keys (`Record`, `Field`, `Slotnumber`,
+   `Revision`/`Version`) for your exact Qinsy build.
+
+3. Restart Database Setup. The driver appears in the driver list as
+   **"Generic - AML MVP Profiler"** under system type *Underwater Sensor*.
 
 ---
 
 ## 3. Database Setup
 
 1. In **Database Setup**, add a new system:
-   * **Type:** `Underwater Sensor` (use `Miscellaneous System` if your template
-     prefers generic observations)
+   * **Type:** `Underwater Sensor` (change `Type=31` to `Type=23` in the ini
+     if you prefer a `Miscellaneous System` with generic observations)
    * **Driver:** `Generic - AML MVP Profiler`
-2. **I/O parameters** — match the MVP controller output:
+2. **I/O parameters** — match the MVP controller output (port settings are
+   always chosen in Database Setup, not in the ini):
    * Serial: `9600` baud (or as configured on the MVP deck unit), `8` data
      bits, parity `None`, `1` stop bit, no flow control, **or**
-   * Network: `UDP`, listen port `4001` (or the port the MVP Controller
-     transmits to)
+   * Network: `UDP`, listen port matching the MVP Controller transmit port
+     (the generic driver supports UDP as well as serial)
 3. Locate the sensor at the towfish node (or the vessel node if you only need
    scalar monitoring).
 4. The four observations (`MVP Depth`, `MVP Sound Velocity`, `MVP Salinity`,
@@ -90,51 +96,58 @@ maps field-for-field onto the editor wizard.
    **Observation Display** online for real-time QC, and set alerts (e.g. SV
    outside 1350–1650 m/s) as required.
 
+Multiple generic definitions may be attached to a single COM/UDP port, so
+this driver can coexist with other generic drivers decoding the same line.
+
 ---
 
-## 4. I/O Driver Editor values (manual recreation / editing)
+## 4. INI file reference
 
-Open **Console → Tools → I/O Driver Editor**, create a new input driver, and
-enter:
+The file follows the QPS *Generic Serial Input* layout
+(sections `[General]`, `[String]`, `[Checksum]`, `[Time tag]`, `[Item N]`):
 
-**General**
+**`[General]`**
 
-| Field        | Value                                                        |
-|--------------|--------------------------------------------------------------|
-| Name         | `AML MVP Profiler`                                           |
-| Description  | AML MVP real-time fish data: Depth, SV, Salinity, Temp       |
-| Interface    | Serial / UDP                                                 |
-| System type  | Underwater Sensor (or Miscellaneous)                         |
+| Key         | Value                 | Meaning                                    |
+|-------------|-----------------------|--------------------------------------------|
+| Description | `AML MVP Profiler`    | Driver name as displayed in Database Setup |
+| Name        | `AmlMvpProfiler`      | Internal name (no spaces)                  |
+| Type        | `31`                  | Underwater Sensor (23 = Miscellaneous)     |
+| Executable  | `DrvInputSerial.exe`  | Generic serial input decoder               |
+| Slots       | `4`                   | Observation slot count                     |
 
-**Decoding parameters**
+**`[String]`**
 
-| Field                  | Value            |
-|------------------------|------------------|
-| Start characters       | *(none)*         |
-| Termination character  | `LF`             |
-| Separation character   | `SPACE`          |
-| Minimum length         | `7`              |
-| Maximum length         | `128`            |
-| Checksum               | None             |
-| Time tag               | None (time of receipt) |
+| Key             | Value | Meaning                        |
+|-----------------|-------|--------------------------------|
+| StartChars      | *(empty)* | No fixed telegram header   |
+| TerminationChar | `10`  | LF (decimal ASCII)             |
+| SeparationChar  | `32`  | Space (decimal ASCII)          |
+| MinimumLength   | `7`   | Reject shorter updates         |
+| MaximumLength   | `128` | Reject longer updates          |
+| NumberOfItems   | `4`   | Fields decoded from the string |
 
-**Observations** (encoding `ASCII` for all)
+**`[Item 1..4]`** — one section per observation:
 
-| Name               | Type           | Field | Factor | Min    | Max    |
-|--------------------|----------------|-------|--------|--------|--------|
-| MVP Depth          | Depth          | 1     | 1.0    | 0.0    | 1000.0 |
-| MVP Sound Velocity | Sound Velocity | 2     | 1.0    | 1350.0 | 1650.0 |
-| MVP Salinity       | Salinity       | 3     | 1.0    | 0.0    | 50.0   |
-| MVP Temperature    | Temperature    | 4     | 1.0    | −5.0   | 45.0   |
+| Key      | Item 1 | Item 2 | Item 3 | Item 4 |
+|----------|--------|--------|--------|--------|
+| Position | 1      | 2      | 3      | 4      |
+| Factor   | 1.0    | 1.0    | 1.0    | 1.0    |
+| Min      | 0.0    | 1350.0 | 0.0    | −5.0   |
+| Max      | 1000.0 | 1650.0 | 50.0   | 45.0   |
+| Obsname  | MVP Depth | MVP Sound Velocity | MVP Salinity | MVP Temperature |
 
 Notes:
 
-* If the MVP outputs **pressure in dbar** and you want strict metres, set the
-  depth *multiplication factor* to `0.99` (shallow-water approximation) or
-  keep `1.0` (dbar ≈ m) — survey-standard practice for QC monitoring.
-* If your telegram is comma-separated, change the separation character to `,`.
-* If the scan contains extra leading columns (e.g. date/time), shift the field
-  numbers accordingly.
+* `Record`, `Field` and `Slotnumber` are IPC bookkeeping values that the
+  I/O Driver Editor generates automatically — hence the "open once and
+  re-save" step in Section 2.
+* If the MVP outputs **pressure in dbar** and you want strict metres, set
+  `Factor=0.99` on Item 1 (shallow-water approximation); `1.0` (dbar ≈ m) is
+  standard practice for QC monitoring.
+* If your telegram is comma-separated, set `SeparationChar=44`.
+* If the scan contains extra leading columns (e.g. date/time), shift the
+  `Position=` values accordingly.
 
 ---
 
@@ -164,7 +177,7 @@ Observation Display and that out-of-range values are rejected.
 
 ```
 drivers/aml-mvp-profiler/
-├── Generic - AML MVP Profiler.xml   # driver definition (install this)
+├── Generic - AML MVP Profiler.ini   # driver definition (install this)
 ├── README.md                        # this file
 └── test/
     └── mvp_simulator.py             # telegram simulator for bench testing
